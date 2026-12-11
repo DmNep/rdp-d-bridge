@@ -8,6 +8,10 @@ Two user-mode channels over one RDP session: a command queue on the redirected d
 
 Лицензия / License: [MIT](LICENSE).
 
+Как собиралось: [статья на Хабре](https://habr.com/ru/articles/1119124/).
+
+How it was put together: [Habr](https://habr.com/ru/articles/1119124/).
+
 ---
 
 # Русский
