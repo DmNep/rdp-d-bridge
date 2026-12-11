@@ -1,16 +1,21 @@
 <#
 .SYNOPSIS
   RDP Bridge Agent - runs on the remote server, polls a shared inbox over the
-  redirected drive (\\tsclient\C\...) and executes commands sent by the local side.
+  redirected drive (\\tsclient\D\rdp-bridge\queue) and executes commands.
 
 .DESCRIPTION
   No admin rights required. Runs as the current user.
   Stop with Ctrl+C in this window, or by creating a STOP file in the bridge root.
 
   Protocol:
-    inbox\<id>.cmd   -> base64(UTF-8) of a PowerShell script to run
+    inbox\<id>.cmd   -> base64(UTF-8) of a PowerShell script. The sender writes
+                        a partial name and renames into place, so a .cmd is complete.
+    done\<id>.cmd    -> claim. The script runs only after this rename succeeds.
     outbox\<id>.out  -> "EXIT:<code>\n" + captured stdout/stderr
-  Results are written atomically (.tmp then move).
+  Invalid base64 is reported and not executed.
+  A child that exceeds the timeout takes its process tree with it (taskkill /T).
+  Result and log writes run in their own process and are killed on timeout,
+  so a stalled \\tsclient call cannot freeze the loop or linger.
 
 .EXAMPLE
   powershell -NoProfile -ExecutionPolicy Bypass -File agent.ps1
@@ -40,23 +45,96 @@ $getDir   = Join-Path $outbox 'get'
 $putDir   = Join-Path $BridgeRoot 'put'
 $logFile  = Join-Path $BridgeRoot 'agent.log'
 $stopFlag = Join-Path $BridgeRoot 'STOP'
+$powershellExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$taskkillExe = Join-Path $env:SystemRoot 'System32\taskkill.exe'
+
+function Stop-ProcessTree([System.Diagnostics.Process]$Process) {
+    if ($null -eq $Process) { return }
+    try { if ($Process.HasExited) { return } } catch { return }
+    try {
+        Start-Process -FilePath $taskkillExe -ArgumentList ('/F /T /PID ' + $Process.Id) `
+            -WindowStyle Hidden -Wait | Out-Null
+    } catch { }
+    try {
+        $exited = $Process.WaitForExit(5000)
+        if (-not $exited) { $Process.Kill() }
+    } catch { }
+}
+
+function Invoke-ProcessWithTimeout([string]$FilePath, [string]$Arguments, [int]$TimeoutMs) {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $FilePath
+    $psi.Arguments = $Arguments
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $proc = [System.Diagnostics.Process]::Start($psi)
+    $exited = $proc.WaitForExit($TimeoutMs)
+    if (-not $exited) {
+        Stop-ProcessTree $proc
+        return 124
+    }
+    return $proc.ExitCode
+}
+
+function Invoke-Helper([string]$Body, [string]$Source, [string]$Destination, [int]$TimeoutSec) {
+    $helper = Join-Path $env:TEMP ('rdpbridge_copy_' + [guid]::NewGuid().ToString('N') + '.ps1')
+    try {
+        Set-Content -LiteralPath $helper -Value $Body -Encoding ASCII
+        $arg = '-NoProfile -ExecutionPolicy Bypass -File "' + $helper + '" -Source "' + $Source + '" -Destination "' + $Destination + '"'
+        $code = Invoke-ProcessWithTimeout -FilePath $powershellExe -Arguments $arg -TimeoutMs ($TimeoutSec * 1000)
+        return ($code -eq 0)
+    } catch {
+        return $false
+    } finally {
+        Remove-Item -LiteralPath $helper -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Write-RemoteText([string]$Destination, [string]$Content, [int]$TimeoutSec) {
+    # Local temp first: the bytes that can stall live in a process we can kill.
+    $local = Join-Path $env:TEMP ('rdpbridge_payload_' + [guid]::NewGuid().ToString('N'))
+    $body = @'
+param([string]$Source, [string]$Destination)
+$ErrorActionPreference = 'Stop'
+$tmp = $Destination + '.tmp'
+Copy-Item -LiteralPath $Source -Destination $tmp -Force
+Move-Item -LiteralPath $tmp -Destination $Destination -Force
+'@
+    try {
+        $utf8bom = New-Object System.Text.UTF8Encoding $true
+        [System.IO.File]::WriteAllText($local, $Content, $utf8bom)
+        return Invoke-Helper -Body $body -Source $local -Destination $Destination -TimeoutSec $TimeoutSec
+    } catch {
+        return $false
+    } finally {
+        Remove-Item -LiteralPath $local -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Add-RemoteLine([string]$Destination, [string]$Line, [int]$TimeoutSec) {
+    $local = Join-Path $env:TEMP ('rdpbridge_log_' + [guid]::NewGuid().ToString('N'))
+    $body = @'
+param([string]$Source, [string]$Destination)
+$ErrorActionPreference = 'Stop'
+$line = [System.IO.File]::ReadAllText($Source)
+Add-Content -LiteralPath $Destination -Value $line -Encoding UTF8
+'@
+    try {
+        $utf8 = New-Object System.Text.UTF8Encoding $false
+        [System.IO.File]::WriteAllText($local, $Line, $utf8)
+        return Invoke-Helper -Body $body -Source $local -Destination $Destination -TimeoutSec $TimeoutSec
+    } catch {
+        return $false
+    } finally {
+        Remove-Item -LiteralPath $local -Force -ErrorAction SilentlyContinue
+    }
+}
 
 function Write-Log([string]$msg) {
-    # Log writes go through a job with a hard timeout: Add-Content over \\tsclient
-    # can stall like any other file op on the redirector, and a stalled log must
-    # never freeze the agent loop (night of 11->12.12 lesson, part 3).
     $line = '{0}  {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $msg
-    $job = $null
-    try {
-        $job = Start-Job -ScriptBlock {
-            param($p, $l)
-            Add-Content -LiteralPath $p -Value $l -Encoding UTF8
-        } -ArgumentList $logFile, $line
-        if (-not (Wait-Job -Job $job -Timeout 5)) {
-            try { Stop-Job -Job $job -ErrorAction SilentlyContinue } catch { }
-        }
-    } catch { } finally {
-        if ($job) { try { Remove-Job -Job $job -Force -ErrorAction SilentlyContinue } catch { } }
+    $ok = Add-RemoteLine -Destination $logFile -Line $line -TimeoutSec 5
+    if (-not $ok) {
+        Write-Host ('log write timed out: ' + $msg)
     }
 }
 
@@ -81,49 +159,62 @@ while ($true) {
     }
 
     try {
-        $pending = @(Get-ChildItem -LiteralPath $inbox -Filter '*.cmd' -File -ErrorAction Stop |
+        # Extension check, not -Filter *.cmd: the Win32 filter also matches
+        # names like id.cmd.partial through 8.3 short names.
+        $pending = @(Get-ChildItem -LiteralPath $inbox -File -ErrorAction Stop |
+                     Where-Object { $_.Extension -eq '.cmd' } |
                      Sort-Object -Property Name)
 
         foreach ($item in $pending) {
-            $id      = $item.BaseName
-            $cmdFile = $item.FullName
+            $id = $item.BaseName
+            $doneFile = Join-Path $doneDir $item.Name
 
-            # Read payload first (base64), then move the file to done.
-            $payload = ''
-            try { $payload = [System.IO.File]::ReadAllText($cmdFile) } catch { $payload = '' }
-            $payload = $payload.Trim()
-
+            # Claim first. A failed move leaves the file in inbox for a later poll
+            # and must not run the script (that was the double-execution hole).
             try {
-                Move-Item -LiteralPath $cmdFile -Destination (Join-Path $doneDir $item.Name) -Force -ErrorAction Stop
-            } catch { }
+                Move-Item -LiteralPath $item.FullName -Destination $doneFile -Force -ErrorAction Stop
+            } catch {
+                Write-Log ($id + ': claim failed, left in inbox: ' + $_.Exception.Message)
+                continue
+            }
 
-            # Decode base64 -> UTF-8 script text (fallback: treat payload as raw text).
+            $payload = ''
+            $readError = $null
+            try {
+                $payload = [System.IO.File]::ReadAllText($doneFile).Trim()
+            } catch {
+                $readError = $_.Exception.Message
+            }
+
             $scriptText = ''
-            if ($payload.Length -gt 0) {
+            $decodeError = $null
+            if ($readError) {
+                $decodeError = $readError
+            } elseif ($payload.Length -gt 0) {
                 try {
                     $scriptText = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($payload))
                 } catch {
-                    $scriptText = $payload
+                    $decodeError = $_.Exception.Message
                 }
             }
 
             $resultFile = Join-Path $outbox ($id + '.out')
-            $tmpScript  = Join-Path $env:TEMP ('rdpbridge_' + $id + '.ps1')
-
             $exitCode = 0
-            $output   = ''
+            $output = ''
 
-            if ($scriptText.Trim().Length -gt 0) {
+            if ($decodeError) {
+                $output = 'AGENT-ERROR: invalid base64: ' + $decodeError
+                $exitCode = 1
+            } elseif ($scriptText.Trim().Length -eq 0) {
+                $output = '(empty command)'
+            } else {
+                $tmpScript = Join-Path $env:TEMP ('rdpbridge_' + $id + '.ps1')
                 try {
-                    # Prelude makes the child emit UTF-8; the parent decodes UTF-8 above.
                     $prelude = '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $OutputEncoding=[System.Text.Encoding]::UTF8;' + [Environment]::NewLine
-                    # UTF8 (with BOM on PS5.1) so non-ASCII in the command survives.
                     Set-Content -LiteralPath $tmpScript -Value ($prelude + $scriptText) -Encoding UTF8
 
-                    # Capture stdout/stderr cleanly via .Process (no NativeCommandError
-                    # wrapping), decoding both streams as UTF-8 to match the child output.
                     $psi = New-Object System.Diagnostics.ProcessStartInfo
-                    $psi.FileName = 'powershell.exe'
+                    $psi.FileName = $powershellExe
                     $psi.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $tmpScript + '"'
                     $psi.UseShellExecute = $false
                     $psi.RedirectStandardOutput = $true
@@ -134,58 +225,44 @@ while ($true) {
                     $proc = [System.Diagnostics.Process]::Start($psi)
                     $outTask = $proc.StandardOutput.ReadToEndAsync()
                     $errTask = $proc.StandardError.ReadToEndAsync()
-                    # Hardening: the child process must not hold the agent hostage forever
-                    # (night of 11->12.12: tune1/redeploy1/dense1 hung on this Wait()).
                     $childTimeoutMs = 240000
                     if ($env:RDPBRIDGE_CHILD_TIMEOUT_MS) { $childTimeoutMs = [int]$env:RDPBRIDGE_CHILD_TIMEOUT_MS }
                     $exited = $proc.WaitForExit($childTimeoutMs)
                     if (-not $exited) {
-                        try { $proc.Kill() } catch { }
-                        Start-Sleep -Milliseconds 300
-                        try { $outTask.Wait(2000); $errTask.Wait(2000) } catch { }
-                        $output    = '(child killed by agent: exceeded ' + [math]::Round($childTimeoutMs / 1000) + 's)'
+                        Stop-ProcessTree $proc
+                        try { $null = $outTask.Wait(2000) } catch { }
+                        try { $null = $errTask.Wait(2000) } catch { }
+                        $output = '(child killed by agent: exceeded ' + [math]::Round($childTimeoutMs / 1000) + 's)'
                         $stderrTxt = ''
-                        $exitCode  = 124
+                        $exitCode = 124
                     } else {
-                        $outTask.Wait()
-                        $errTask.Wait()
-                        $output    = $outTask.Result
+                        $null = $outTask.Wait()
+                        $null = $errTask.Wait()
+                        $output = $outTask.Result
                         $stderrTxt = $errTask.Result
-                        $exitCode  = $proc.ExitCode
+                        $exitCode = $proc.ExitCode
                     }
                     if (-not [string]::IsNullOrEmpty($stderrTxt)) {
                         $output = $output + '--- stderr ---' + [Environment]::NewLine + $stderrTxt
                     }
                 } catch {
-                    $output   = 'AGENT-ERROR: ' + $_.Exception.Message
+                    $output = 'AGENT-ERROR: ' + $_.Exception.Message
                     $exitCode = 1
                 } finally {
                     if (Test-Path -LiteralPath $tmpScript) {
                         Remove-Item -LiteralPath $tmpScript -Force -ErrorAction SilentlyContinue
                     }
                 }
-            } else {
-                $output = '(empty command)'
             }
 
-            # Atomic write of the result. Guarded twice: try/catch for exceptions,
-            # and a background job with a hard timeout for redirector stalls
-            # (a frozen Set-Content/Move-Item over \\tsclient must not kill the agent).
-            $writeJob = $null
-            try {
-                $writeJob = Start-Job -ScriptBlock {
-                    param($tmp, $final, $header, $out)
-                    Set-Content -LiteralPath $tmp -Value ($header + [Environment]::NewLine + $out) -Encoding UTF8
-                    Move-Item -LiteralPath $tmp -Destination $final -Force
-                } -ArgumentList ($resultFile + '.tmp'), $resultFile, ('EXIT:' + $exitCode), $output
-                if (-not (Wait-Job -Job $writeJob -Timeout 20)) {
-                    Write-Log ($id + ': result write timed out (redirector stall), job killed')
-                    try { Stop-Job -Job $writeJob -ErrorAction SilentlyContinue } catch { }
-                }
-            } catch {
-                Write-Log ($id + ': result write failed: ' + $_.Exception.Message)
-            } finally {
-                if ($writeJob) { try { Remove-Job -Job $writeJob -Force -ErrorAction SilentlyContinue } catch { } }
+            $body = 'EXIT:' + $exitCode + [Environment]::NewLine + $output
+            $published = Write-RemoteText -Destination $resultFile -Content $body -TimeoutSec 20
+            if (-not $published) {
+                Write-Log ($id + ': result write timed out, retry')
+                $published = Write-RemoteText -Destination $resultFile -Content $body -TimeoutSec 20
+            }
+            if (-not $published) {
+                Write-Log ($id + ': result lost, redirector did not accept the write')
             }
 
             $ts = Get-Date -Format 'HH:mm:ss'

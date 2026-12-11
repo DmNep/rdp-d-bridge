@@ -4,8 +4,12 @@
 
 .DESCRIPTION
   Reads the command from -CommandFile (recommended; handles any encoding including
-  Cyrillic) or from -Command. Encodes it as base64(UTF-8), drops it into the shared
-  inbox, then polls the outbox until the agent writes the result back.
+  Cyrillic) or from -Command. Encodes it as base64(UTF-8), writes a partial file,
+  then renames it into the inbox so the agent never sees a half-written command.
+
+  Default -TimeoutSec is 300. The agent lets a child run 240s and may spend another
+  40s publishing the result, so a shorter default used to give up while the command
+  was still running.
 
 .EXAMPLE
   powershell -NoProfile -ExecutionPolicy Bypass -File send.ps1 -CommandFile .\last-cmd.txt
@@ -14,7 +18,7 @@ param(
     [string]$Command,
     [string]$CommandFile,
     [string]$Id,
-    [int]$TimeoutSec = 120,
+    [int]$TimeoutSec = 300,
     [string]$BridgeRoot = 'D:\rdp-bridge\queue'
 )
 
@@ -43,13 +47,20 @@ if (-not (Test-Path -LiteralPath $outbox)) { New-Item -ItemType Directory -Force
 $resultFile = Join-Path $outbox ($Id + '.out')
 if (Test-Path -LiteralPath $resultFile) { Remove-Item -LiteralPath $resultFile -Force -ErrorAction SilentlyContinue }
 
-# Encode command as base64 (UTF-8 bytes).
 $bytes = [System.Text.Encoding]::UTF8.GetBytes($Command)
 $b64   = [System.Convert]::ToBase64String($bytes)
 
 $cmdFile = Join-Path $inbox ($Id + '.cmd')
-# Write without BOM so the agent's base64 decode is clean.
-[System.IO.File]::WriteAllText($cmdFile, $b64, [System.Text.Encoding]::ASCII)
+$partial = Join-Path $inbox ($Id + '.cmd.partial')
+try {
+    [System.IO.File]::WriteAllText($partial, $b64, [System.Text.Encoding]::ASCII)
+    if (Test-Path -LiteralPath $cmdFile) { Remove-Item -LiteralPath $cmdFile -Force }
+    [System.IO.File]::Move($partial, $cmdFile)
+} finally {
+    if (Test-Path -LiteralPath $partial) {
+        Remove-Item -LiteralPath $partial -Force -ErrorAction SilentlyContinue
+    }
+}
 
 Write-Output ('Sent command id=' + $Id + ' ; waiting up to ' + $TimeoutSec + 's ...')
 
