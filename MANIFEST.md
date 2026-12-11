@@ -16,7 +16,8 @@
 | docs\RUNBOOK.md | 18630 |
 | FETCH-PROTOCOL.md | 5408 |
 | LESSONS.md | 6484 |
+| LICENSE | 1123 |
 | PATCHES.md | 2224 |
 | PATCHES-gate.diff | 4136 |
 | rdp_conn\gate.py | 114417 |
-| README.md | 35031 |
+| README.md | 35116 |

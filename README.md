@@ -6,6 +6,8 @@ Two user-mode channels over one RDP session: a command queue on the redirected d
 
 [Русский](#русский) · [English](#english)
 
+Лицензия / License: [MIT](LICENSE).
+
 ---
 
 # Русский
@@ -179,6 +181,7 @@ WINRDP-1C-DEV
 | `PATCHES.md`, `PATCHES-gate.diff` | три отличия `gate.py` от upstream |
 | `rdp_conn/gate.py` | пропатченный файл, которым эта установка реально работает |
 | `FETCH-PROTOCOL.md` | дизайн доставки файла из интернета. Не реализован |
+| `LICENSE` | MIT |
 | `artifacts/rdp_conn_portable.zip` | дерево `rdp_conn` для офлайн-машины |
 
 Бинарников нет. Мост — PowerShell 5.1. Туннель — Python 3.10+.
@@ -370,6 +373,7 @@ The differences from `DmNep/rdp_conn` as of 11 Dec 2026 are three constants in o
 | `PATCHES.md`, `PATCHES-gate.diff` | the three differences in `gate.py` from upstream |
 | `rdp_conn/gate.py` | the patched file this installation actually runs |
 | `FETCH-PROTOCOL.md` | a design for fetching a file from the internet. Not implemented |
+| `LICENSE` | MIT |
 | `artifacts/rdp_conn_portable.zip` | an `rdp_conn` tree for an offline machine |
 
 There are no binaries. The bridge is PowerShell 5.1. The tunnel is Python 3.10+.
