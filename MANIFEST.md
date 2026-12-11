@@ -12,10 +12,11 @@
 | bridge\dialer-keepalive.ps1 | 1666 |
 | bridge\send.ps1 | 2963 |
 | bridge\start-agent-payload.ps1 | 961 |
+| docs\RDPCONN-AGENT.md | 8972 |
 | docs\RUNBOOK.md | 18630 |
 | FETCH-PROTOCOL.md | 5408 |
 | LESSONS.md | 6484 |
 | PATCHES.md | 2224 |
 | PATCHES-gate.diff | 4136 |
 | rdp_conn\gate.py | 114417 |
-| README.md | 34739 |
+| README.md | 35037 |

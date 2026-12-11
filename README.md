@@ -174,6 +174,7 @@ WINRDP-1C-DEV
 | `bridge/start-agent-payload.ps1` | скрытый старт агента для bat `0` |
 | `bridge/bats/` | ярлыки оператора |
 | `docs/RUNBOOK.md` | запуск, проверки, матрица отказов и стоп-кран конкретной установки |
+| `docs/RDPCONN-AGENT.md` | полевая справка агенту rdp_conn: что чинить в шлюзе и какой форк `gate.py` не мержить |
 | `LESSONS.md` | короткая таблица тех же граблей |
 | `PATCHES.md`, `PATCHES-gate.diff` | три отличия `gate.py` от upstream |
 | `rdp_conn/gate.py` | пропатченный файл, которым эта установка реально работает |
@@ -364,6 +365,7 @@ The differences from `DmNep/rdp_conn` as of 11 Dec 2026 are three constants in o
 | `bridge/start-agent-payload.ps1` | hidden agent start for bat `0` |
 | `bridge/bats/` | operator shortcuts |
 | `docs/RUNBOOK.md` | startup, checks, the failure matrix, and the stop procedure for the concrete installation |
+| `docs/RDPCONN-AGENT.md` | field note for the rdp_conn agent: what to fix in the gate, and which `gate.py` fork not to merge |
 | `LESSONS.md` | the same incidents as a short table |
 | `PATCHES.md`, `PATCHES-gate.diff` | the three differences in `gate.py` from upstream |
 | `rdp_conn/gate.py` | the patched file this installation actually runs |
