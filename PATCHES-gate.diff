@@ -1,0 +1,34 @@
+﻿diff --git "a/C:\\Users\\DEAA9~1.PRO\\AppData\\Local\\Temp\\rdp_conn-upstream-gate.py" "b/D:\\rdp-bridge-release\\rdp_conn\\gate.py"
+index cba556b..92c9b26 100644
+--- "a/C:\\Users\\DEAA9~1.PRO\\AppData\\Local\\Temp\\rdp_conn-upstream-gate.py"
++++ "b/D:\\rdp-bridge-release\\rdp_conn\\gate.py"
+@@ -72,7 +72,7 @@ GATE_ZLIB = os.environ.get("RDPCONN_GATE_ZLIB", "1") not in ("", "0")
+ # ╨┐╤А╨╛╨┐╤Г╤Б╨║╨░╨╡╤В ╨╕ ╨╢╨┤╤С╤В ╨┐╨╛╨▓╤В╨╛╤А╨░. RDPCONN_GATE_DELTA=0 ╨▓╨╛╨╖╨▓╤А╨░╤Й╨░╨╡╤В ╨┐╤А╨╡╨╢╨╜╨╡╨╡ ╨┐╨╛╨▓╨╡╨┤╨╡╨╜╨╕╨╡.
+ GATE_DELTA = os.environ.get("RDPCONN_GATE_DELTA", "1") not in ("", "0")
+ _REWIND_S = float(os.environ.get("RDPCONN_GATE_REWIND_S", "3.0"))
+-MAX_STREAMS = 2
++MAX_STREAMS = 6
+ # ╨Т╤Л╤И╨╡ ╤Н╤В╨╛╨│╨╛ тАФ ╨║╤А╤Г╨┐╨╜╤Л╨╣ ╨║╤Г╤Б╨╛╨║ ╨▓╤Л╨│╨╛╨┤╨╜╨╡╨╡ ╤Б╨╗╨░╤В╤М ╤Д╨░╨╣╨╗╨╛╨╝ (fileclip), ╨╜╨╡ ╤П╤З╨╡╨╣╨║╨░╨╝╨╕:
+ # ╨╕╨╖╨╝╨╡╤А╨╡╨╜╨╛ ╨╜╨░ ╨╢╨╕╨▓╨╛╨╝ ╤Б╤В╨╡╨╜╨┤╨╡ 27.11.2026 (╨┐╨░╨╝╤П╤В╤М project_koda_over_channel.md) тАФ
+ # ╤В╨╡╨║╤Б╤В ╨╜╨░ ╨┐╨╕╨║╨╡ 13тАУ26 ╨Ъ╨С/╤Б, fileclip ╤Г╤Б╤В╨╛╨╣╤З╨╕╨▓╨╛ 5тАУ6 ╨Ь╨С/╤Б, ╨╜╨╛ ╤Д╨╕╨║╤Б╨╕╤А╨╛╨▓╨░╨╜╨╜╨░╤П
+@@ -140,7 +140,7 @@ BULK_FILE_RECV_RETRY_WAIT_S = 0.1
+ _STALL_S = 20.0
+ # ╨Ю╨▒╨░ ╨╜╨░╨┐╤А╨░╨▓╨╗╨╡╨╜╨╕╤П ╤Г╨╢╨╡ ╤Б╤Е╨╛╨┤╨╕╨╗╨╕: ╤Н╤В╨╛ ╨╢╨╕╨▓╨╛╨╣ ╤В╤Г╨╜╨╜╨╡╨╗╤М, ╨░ ╨╜╨╡ ╨╛╨▒╨╛╤А╨▓╨░╨╜╨╜╨╛╨╡ ╤А╤Г╨║╨╛╨┐╨╛╨╢╨░╤В╨╕╨╡.
+ # ╨Х╨│╨╛ ╨╝╨╛╨╢╨╜╨╛ ╨┤╨╡╤А╨╢╨░╤В╤М ╤В╨╕╤Е╨╕╨╝, ╤З╤В╨╛╨▒╤Л ╤Б╨╗╨╡╨┤╤Г╤О╤Й╨╕╨╣ ╨╖╨░╨┐╤А╨╛╤Б ╨Ъ╨╛╨┤╤Л ╨╜╨╡ ╨╜╨░╤З╨╕╨╜╨░╨╗ TLS ╨╖╨░╨╜╨╛╨▓╨╛.
+-_WARM_S = 180.0
++_WARM_S = 20.0
+ # ╨Я╨╛╨▓╤В╨╛╤А ╤Б╨╜╨╕╨╝╨║╨░ ╨╜╨░ ╤В╨╕╤И╨╕╨╜╨╡ (listen_loop) ╤А╨░╤Б╤В╤С╤В ╨╛╤В wait, ╨░ ╨╜╨╡ ╨╕╨┤╤С╤В ╤В╨╡╨╝ ╨╢╨╡
+ # ╤В╨░╨║╤В╨╛╨╝ ╨▒╨╡╤Б╨║╨╛╨╜╨╡╤З╨╜╨╛: ╨╗╤О╨▒╨░╤П ╨┐╤Г╨▒╨╗╨╕╨║╨░╤Ж╨╕╤П тАФ ╤Е╨╛╤В╤М ╤Б ╤В╨╡╨╝ ╨╢╨╡ ╤Б╨╛╨┤╨╡╤А╨╢╨╕╨╝╤Л╨╝ тАФ ╤Н╤В╨╛ ╨┤╨╗╤П
+ # ╤А╨╡╨┤╨╕╤А╨╡╨║╤В╨░ ╨╜╨╛╨▓╨╛╨╡ ╤Б╨╛╨▒╤Л╤В╨╕╨╡ (WindowsClipboard.seq() ╤А╨░╤Б╤В╤С╤В ╨╜╨░ ╨╗╤О╨▒╤Г╤О ╨╖╨░╨┐╨╕╤Б╤М,
+@@ -2034,7 +2034,10 @@ def _tunnel_host(host: str) -> bool:
+     name = host.lower().rstrip(".")
+     if name in ("localhost", "127.0.0.1"):
+         return True
+-    return name == "kodacode.ru" or name.endswith(".kodacode.ru")
++    if name == "kodacode.ru" or name.endswith(".kodacode.ru"):
++        return True
++    # ╨У╨╛╤А╨╛╨┤╤Б╨║╨╛╨╣ LiteLLM/MCP-╨║╨╛╨╜╤В╤Г╤А CityDrive: ╤В╨╛╨╗╤М╨║╨╛ ╨╡╨│╨╛ ╨┤╨╛╨╝╨╡╨╜╤Л ╨╕ ╨┐╨╛╤А╤В ╨┐╨╛ ╤Г╨╝╨╛╨╗╤З╨░╨╜╨╕╤О.
++    return name.endswith(".citydrive.tech")
+ 
+ 
+ def _make_room(pipes: dict[int, Pipe], host: str) -> bool:
